@@ -1,0 +1,26 @@
+{
+  "name": "firefox-form-filling-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Firefox extension that fills web forms from a local source file using a configured model.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/firefox-webext-browser": "^143.0.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "fake-indexeddb": "^6.2.9",
+    "globals": "^17.15.1",
+    "happy-dom": "^21.0.4",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.78.0",
+    "vitest": "^5.1.2",
+    "web-ext": "^10.10.0"
+  }
+}

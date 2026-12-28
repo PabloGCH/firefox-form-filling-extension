@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Form Filler",
+  "version": "0.1.0",
+  "description": "Fill web forms from a local source document using a configured Gemini or OpenAI-compatible model.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "form-filler@example.local",
+      "strict_min_version": "128.0"
+    }
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "action": {
+    "default_title": "Form Filler",
+    "default_popup": "popup.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
+}

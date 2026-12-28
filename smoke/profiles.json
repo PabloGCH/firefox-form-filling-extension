@@ -1,0 +1,11 @@
+{
+  "activeModel": "Smoke local",
+  "models": [
+    {
+      "name": "Smoke local",
+      "provider": "openai",
+      "baseUrl": "http://127.0.0.1:8787/v1",
+      "model": "smoke-model"
+    }
+  ]
+}
