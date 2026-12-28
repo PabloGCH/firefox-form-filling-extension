@@ -32,14 +32,34 @@ Use the **Source files** section in Settings to upload `.txt`, `.md`, `.csv`, or
 
 ## Build
 
-Prerequisites: Node.js 20+ (tested with Node 26.15.1) and npm.
+### Build environment requirements
+
+- **Operating system:** tested on Linux x86_64. The build script uses Node.js built-in modules and npm tooling and should also run on macOS and Windows with Node.js/npm installed.
+- **Node.js:** 20 or newer. Tested with Node.js `26.15.1`.
+- **npm:** 7 or newer (`package-lock.json` uses lockfile version 3). Tested with npm `12.2.3`.
+- **Network access:** required for `npm ci` to download dependencies from the npm registry.
+- No globally installed build tools are required; `esbuild` and all other build dependencies are installed from `package.json` and `package-lock.json`.
+
+Install Node.js 20+ (which includes npm) from <https://nodejs.org/> or with a version manager such as nvm, then verify:
+
+```bash
+node --version
+npm --version
+```
+
+### Step-by-step build
+
+Run all commands from the repository root:
 
 ```bash
 npm ci
 npm run build
 ```
 
-`npm run build` uses `esbuild` (installed from the dev dependencies in `package.json` and `package-lock.json`) to transpile and bundle the TypeScript entry points into `dist/background.js`, `dist/content.js`, `dist/popup.js`, and `dist/options.js`, then copies `manifest.json` and the popup/options HTML and CSS into `dist/`. No code is minified or obfuscated.
+1. `npm ci` installs the exact dependency versions recorded in `package-lock.json`, including `esbuild`.
+2. `npm run build` executes `node scripts/build.mjs`. The script removes and recreates `dist/`, transpiles and bundles the TypeScript entry points into `dist/background.js`, `dist/content.js`, `dist/popup.js`, and `dist/options.js` using `esbuild`, then copies `src/manifest.json`, `src/popup/popup.html`, `src/popup/popup.css`, `src/options/options.html`, and `src/options/options.css` into `dist/`.
+
+The resulting `dist/` directory contains the complete unpacked Firefox add-on. No code is minified or obfuscated.
 
 To load the built extension temporarily for testing, use Firefox `about:debugging` and select `dist/manifest.json`, or run:
 
@@ -47,4 +67,4 @@ To load the built extension temporarily for testing, use Firefox `about:debuggin
 npx web-ext run --source-dir dist
 ```
 
-For add-on source code submission, include `src/`, `scripts/build.mjs`, `package.json`, `package-lock.json`, `tsconfig.json`, and `README.md`; exclude `node_modules/` and `dist/`.
+For add-on source code submission, include the original hand-authored source files and build inputs: `src/`, `scripts/build.mjs`, `package.json`, `package-lock.json`, `tsconfig.json`, and `README.md`. Exclude `node_modules/`, `dist/`, `.git/`, and `.opencode/`. The source archive should contain `package.json` and `package-lock.json` at its root; `dist/` is generated only by running the build and is not part of the source submission.
