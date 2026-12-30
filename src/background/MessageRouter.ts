@@ -15,7 +15,7 @@ export interface MessageRouterDeps {
   >;
   sourceFiles: Pick<SourceFileRepository, 'list'>;
   sourceFileService: Pick<SourceFileService, 'saveSourceFile' | 'deleteSourceFile'>;
-  fillRequests: Pick<FillRequestService, 'generateFills'>;
+  fillRequests: Pick<FillRequestService, 'generateFills' | 'getReadiness'>;
 }
 
 export class MessageRouter {
@@ -42,6 +42,8 @@ export class MessageRouter {
         case 'deleteSourceFile':
           await this.deps.sourceFileService.deleteSourceFile(request.sourceId);
           return { ok: true, data: await this.buildBootstrap() };
+        case 'getFillReadiness':
+          return { ok: true, data: await this.deps.fillRequests.getReadiness() };
         case 'generateFills':
           return {
             ok: true,

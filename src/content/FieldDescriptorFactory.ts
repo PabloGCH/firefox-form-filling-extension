@@ -4,6 +4,7 @@ import type {
   FieldOption,
 } from '../shared/contracts';
 import type { FieldControl } from './adapters/FieldAdapter';
+import { resolveNearbyLabel } from './NearbyLabelResolver';
 
 export interface FieldDescriptorInput {
   fieldId: string;
@@ -97,6 +98,10 @@ export class FieldDescriptorFactory {
     const labelledBy = this.resolveLabelledBy(control);
     if (labelledBy) {
       return labelledBy;
+    }
+    const nearby = resolveNearbyLabel(control);
+    if (nearby) {
+      return nearby;
     }
     return this.nonEmpty(control.getAttribute('placeholder')) ?? '';
   }

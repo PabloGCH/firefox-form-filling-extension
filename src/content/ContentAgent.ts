@@ -13,6 +13,10 @@ import { FieldExtractor } from './FieldExtractor';
 import { FillPlanner } from './FillPlanner';
 import { FillSummaryFactory } from './FillSummaryFactory';
 import { RegionPicker } from './RegionPicker';
+import {
+  SelectionActionCoordinator,
+  type RequestReadiness,
+} from './SelectionActionCoordinator';
 
 export type RequestFills = (
   fields: FieldDescriptor[],
@@ -24,6 +28,7 @@ export interface ContentAgentOptions {
   planner?: FillPlanner;
   writer?: ControlWriter;
   requestFills: RequestFills;
+  requestReadiness?: RequestReadiness;
   onStateChange?: (state: ContentState) => void;
 }
 
@@ -37,6 +42,7 @@ export class ContentAgent {
   private readonly requestFills: RequestFills;
   private readonly summaries = new FillSummaryFactory();
   private readonly picker: RegionPicker;
+  private readonly actions: SelectionActionCoordinator;
   private readonly listeners = new Set<StateListener>();
   private mode: ContentMode = 'idle';
   private target: Element | null = null;
@@ -55,6 +61,13 @@ export class ContentAgent {
       document: this.documentRef,
       onSelect: (element) => this.handleTargetSelected(element),
       onCancel: () => this.handleSelectionCancelled(),
+    });
+    this.actions = new SelectionActionCoordinator({
+      document: this.documentRef,
+      requestReadiness: options.requestReadiness,
+      onFill: () => this.handleBarFill(),
+      onChangeRegion: () => this.handleBarChangeRegion(),
+      onTargetDisconnected: () => this.handleTargetDisconnected(),
     });
   }
 
@@ -90,6 +103,7 @@ export class ContentAgent {
     }
     this.picker.start();
     this.mode = 'selecting';
+    this.actions.hide();
     this.emit();
     return this.getState();
   }
@@ -98,6 +112,9 @@ export class ContentAgent {
     if (this.mode === 'selecting') {
       this.picker.stop();
       this.mode = 'idle';
+      if (this.target) {
+        this.actions.show(this.target, this.getState());
+      }
       this.emit();
     }
     return this.getState();
@@ -176,6 +193,9 @@ export class ContentAgent {
   private completeFill(summary: FillSummary): void {
     this.lastSummary = summary;
     this.mode = 'idle';
+    if (!this.target) {
+      this.actions.hide();
+    }
     this.emit();
   }
 
@@ -186,6 +206,7 @@ export class ContentAgent {
     }
     if (!target.isConnected) {
       this.target = null;
+      this.actions.hide();
       this.emit();
       throw new AppError(
         'selection-invalid',
@@ -204,6 +225,7 @@ export class ContentAgent {
     }
     this.target = element;
     this.mode = 'idle';
+    this.actions.show(element, this.getState());
     this.emit();
   }
 
@@ -212,12 +234,40 @@ export class ContentAgent {
       return;
     }
     this.mode = 'idle';
+    if (this.target) {
+      this.actions.show(this.target, this.getState());
+    }
     this.emit();
+  }
+
+  private handleTargetDisconnected(): void {
+    if (!this.target) {
+      return;
+    }
+    this.target = null;
+    this.emit();
+  }
+
+  private handleBarFill(): void {
+    try {
+      this.startFill();
+    } catch {
+      this.actions.update(this.getState());
+    }
+  }
+
+  private handleBarChangeRegion(): void {
+    try {
+      this.startSelection();
+    } catch {
+      this.actions.update(this.getState());
+    }
   }
 
   private dropDisconnectedTarget(): void {
     if (this.target && !this.target.isConnected) {
       this.target = null;
+      this.actions.hide();
     }
   }
 
@@ -236,6 +286,7 @@ export class ContentAgent {
 
   private emit(): void {
     const state = this.getState();
+    this.actions.update(state);
     for (const listener of Array.from(this.listeners)) {
       listener(state);
     }

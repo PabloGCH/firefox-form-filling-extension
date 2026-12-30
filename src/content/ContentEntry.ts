@@ -5,6 +5,7 @@ import type {
   ContentResponse,
   ContentState,
   FieldDescriptor,
+  FillReadiness,
   ModelFillSuggestion,
 } from '../shared/contracts';
 import { CONTENT_PORT_NAME } from '../shared/ContentProtocol';
@@ -68,11 +69,10 @@ export function handleContentRequest(
   }
 }
 
-async function requestFills(
+async function sendBackgroundRequest(
   api: ContentBrowserApi,
-  fields: FieldDescriptor[],
-): Promise<ModelFillSuggestion[]> {
-  const request: BackgroundRequest = { type: 'generateFills', fields };
+  request: BackgroundRequest,
+): Promise<unknown> {
   const rawResponse = await api.runtime.sendMessage(request);
   if (!isBackgroundResponse(rawResponse)) {
     throw new AppError(
@@ -83,10 +83,38 @@ async function requestFills(
   if (!rawResponse.ok) {
     throw AppError.fromPayload(rawResponse.error);
   }
-  if (!Array.isArray(rawResponse.data)) {
+  return rawResponse.data;
+}
+
+async function requestFills(
+  api: ContentBrowserApi,
+  fields: FieldDescriptor[],
+): Promise<ModelFillSuggestion[]> {
+  const data = await sendBackgroundRequest(api, { type: 'generateFills', fields });
+  if (!Array.isArray(data)) {
     throw new AppError('parse', 'The model response did not contain fill suggestions.');
   }
-  return rawResponse.data as ModelFillSuggestion[];
+  return data as ModelFillSuggestion[];
+}
+
+function parseFillReadiness(data: unknown): FillReadiness {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    throw new AppError('parse', 'The fill readiness response was invalid.');
+  }
+  const record = data as Record<string, unknown>;
+  const missing = record.missing;
+  if (
+    typeof record.ready !== 'boolean' ||
+    !Array.isArray(missing) ||
+    missing.some((item) => item !== 'source' && item !== 'model')
+  ) {
+    throw new AppError('parse', 'The fill readiness response was invalid.');
+  }
+  return { ready: record.ready, missing: missing as FillReadiness['missing'] };
+}
+
+async function requestReadiness(api: ContentBrowserApi): Promise<FillReadiness> {
+  return parseFillReadiness(await sendBackgroundRequest(api, { type: 'getFillReadiness' }));
 }
 
 export function installContent(
@@ -102,6 +130,7 @@ export function installContent(
     document: options.document ?? document,
     extractor: options.extractor,
     requestFills: (fields) => requestFills(api, fields),
+    requestReadiness: () => requestReadiness(api),
   });
   const ports = new Set<ContentPort>();
 

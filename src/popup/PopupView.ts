@@ -1,10 +1,10 @@
 import type {
   ContentState,
-  FillIssue,
   FillSummary,
   ModelProfile,
   SourceFileMetadata,
 } from '../shared/contracts';
+import { formatFillSummary } from '../shared/FillSummaryText';
 
 export interface PopupRenderState {
   files: SourceFileMetadata[];
@@ -173,33 +173,20 @@ export class PopupView {
       this.resultRejected.replaceChildren();
       return;
     }
-    const titles: Record<FillSummary['status'], string> = {
-      success: 'Fill complete',
-      partial: 'Fill partially completed',
-      error: 'Fill failed',
-      'no-fields': 'No fillable fields',
-    };
-    this.resultTitle.textContent = titles[summary.status];
-    const count = summary.filled.length;
-    this.resultFilled.textContent = `${count} control${count === 1 ? '' : 's'} filled.`;
-    this.resultMessage.hidden = !summary.message;
-    this.resultMessage.textContent = summary.message ?? '';
-    this.renderIssues(this.resultSkipped, 'Skipped', summary.skipped);
-    this.renderIssues(this.resultRejected, 'Rejected', summary.rejected);
+    const formatted = formatFillSummary(summary);
+    this.resultTitle.textContent = formatted.title;
+    this.resultFilled.textContent = formatted.filled;
+    this.resultMessage.hidden = !formatted.message;
+    this.resultMessage.textContent = formatted.message ?? '';
+    this.renderIssues(this.resultSkipped, formatted.skipped);
+    this.renderIssues(this.resultRejected, formatted.rejected);
   }
 
-  private renderIssues(
-    list: HTMLUListElement,
-    heading: string,
-    issues: FillIssue[],
-  ): void {
+  private renderIssues(list: HTMLUListElement, messages: string[]): void {
     const documentRef = this.result.ownerDocument;
-    const items = issues.map((issue) => {
+    const items = messages.map((message) => {
       const item = documentRef.createElement('li');
-      const label = issue.label.trim();
-      item.textContent = label
-        ? `${heading}: ${label} — ${issue.reason}`
-        : `${heading}: ${issue.reason}`;
+      item.textContent = message;
       return item;
     });
     list.replaceChildren(...items);

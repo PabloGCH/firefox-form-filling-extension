@@ -1,4 +1,9 @@
-import type { FieldDescriptor, ModelFillSuggestion } from '../shared/contracts';
+import type {
+  FieldDescriptor,
+  FillPrerequisite,
+  FillReadiness,
+  ModelFillSuggestion,
+} from '../shared/contracts';
 import { AppError } from '../shared/errors';
 import { ModelResponseParser } from '../shared/ModelResponseParser';
 import { PromptBuilder } from '../shared/PromptBuilder';
@@ -10,7 +15,7 @@ import type { ProfileService } from './ProfileService';
 export interface FillRequestServiceDeps {
   settings: Pick<SettingsRepository, 'get'>;
   profiles: Pick<ProfileService, 'listProfiles' | 'getApiKey'>;
-  sourceFiles: Pick<SourceFileRepository, 'getContent'>;
+  sourceFiles: Pick<SourceFileRepository, 'getContent' | 'has'>;
   clientFactory: Pick<ModelClientFactory, 'create'>;
   promptBuilder?: PromptBuilder;
   responseParser?: ModelResponseParser;
@@ -23,6 +28,23 @@ export class FillRequestService {
   constructor(private readonly deps: FillRequestServiceDeps) {
     this.promptBuilder = deps.promptBuilder ?? new PromptBuilder();
     this.responseParser = deps.responseParser ?? new ModelResponseParser();
+  }
+
+  async getReadiness(): Promise<FillReadiness> {
+    const settings = await this.deps.settings.get();
+    const missing: FillPrerequisite[] = [];
+    if (!settings.activeSourceId || !(await this.deps.sourceFiles.has(settings.activeSourceId))) {
+      missing.push('source');
+    }
+    if (!settings.activeModelId) {
+      missing.push('model');
+    } else {
+      const profiles = await this.deps.profiles.listProfiles();
+      if (!profiles.some((profile) => profile.id === settings.activeModelId)) {
+        missing.push('model');
+      }
+    }
+    return { ready: missing.length === 0, missing };
   }
 
   async generateFills(fields: FieldDescriptor[]): Promise<ModelFillSuggestion[]> {

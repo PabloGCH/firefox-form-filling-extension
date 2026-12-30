@@ -35,6 +35,7 @@ export function createOptionsHarness(
       generateFillCalls.push(fields);
       return [];
     },
+    getReadiness: async () => ({ ready: true, missing: [] }),
   };
   const router = new MessageRouter({
     settings,

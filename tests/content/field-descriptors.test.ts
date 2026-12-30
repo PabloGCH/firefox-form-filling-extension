@@ -174,3 +174,105 @@ describe('FieldDescriptorFactory labels, options, and constraints', () => {
     });
   });
 });
+
+describe('nearby visible label fallback', () => {
+  it('resolves distinct question labels for the reported questionnaire markup', () => {
+    document.body.innerHTML = `
+      <div class="question">
+        <label for="answers.0.answer">1. Tenes experiencia profesional con React y/o Angular?</label>
+        <p>Campo obligatorio</p>
+        <textarea placeholder="Ingresa tu respuesta..." maxlength="1000"></textarea>
+        <input type="hidden" name="answers.0.question_id" value="hidden-question-id">
+      </div>
+      <div class="question">
+        <label for="answers.1.answer">2. Cuál es tu perfil principal?
+
+          1) Backend (Java/Spring)
+          2) Frontend (React/Angular)
+          3) Full Stack equilibrado</label>
+        <textarea placeholder="Ingresa tu respuesta..." maxlength="1000"></textarea>
+        <input type="hidden" name="answers.1.question_id" value="hidden-question-id-2">
+      </div>
+      <div class="question">
+        <label for="answers.2.answer">3. Trabajaste con Spring desarrollando APIs REST?</label>
+        <textarea placeholder="Ingresa tu respuesta..." maxlength="1000"></textarea>
+      </div>
+    `;
+
+    const descriptors = extractor.extract(document.body).map((snapshot) => snapshot.descriptor);
+
+    expect(descriptors.map((descriptor) => descriptor.kind)).toEqual([
+      'textarea',
+      'textarea',
+      'textarea',
+    ]);
+    expect(descriptors.map((descriptor) => descriptor.label)).toEqual([
+      '1. Tenes experiencia profesional con React y/o Angular?',
+      '2. Cuál es tu perfil principal? 1) Backend (Java/Spring) 2) Frontend (React/Angular) 3) Full Stack equilibrado',
+      '3. Trabajaste con Spring desarrollando APIs REST?',
+    ]);
+    expect(descriptors.map((descriptor) => descriptor.placeholder)).toEqual([
+      'Ingresa tu respuesta...',
+      'Ingresa tu respuesta...',
+      'Ingresa tu respuesta...',
+    ]);
+    expect(descriptors.every((descriptor) => descriptor.maxLength === 1000)).toBe(true);
+    expect(JSON.stringify(descriptors)).not.toContain('hidden-question-id');
+    expect(descriptors.map((descriptor) => descriptor.label)).not.toContain('Campo obligatorio');
+  });
+
+  it('does not guess a label when the container holds multiple controls', () => {
+    document.body.innerHTML = `
+      <div class="group">
+        <label>Ambiguous group label</label>
+        <input placeholder="Fallback one">
+        <input placeholder="Fallback two">
+      </div>
+    `;
+
+    const descriptors = extractor.extract(document.body).map((snapshot) => snapshot.descriptor);
+    expect(descriptors.map((descriptor) => descriptor.label)).toEqual([
+      'Fallback one',
+      'Fallback two',
+    ]);
+  });
+
+  it('keeps standard label associations ahead of a nearby label', () => {
+    document.body.innerHTML = `
+      <div class="wrapper">
+        <label for="missing-target">Nearby unrelated label</label>
+        <label for="email-field">Email address</label>
+        <input id="email-field" name="email" placeholder="Enter email">
+      </div>
+    `;
+
+    const descriptors = extractor.extract(document.body).map((snapshot) => snapshot.descriptor);
+    expect(descriptors[0].label).toBe('Email address');
+  });
+
+  it('does not reassign a label whose for points to another existing element', () => {
+    document.body.innerHTML = `
+      <div class="wrapper">
+        <label for="other">Other field</label>
+        <span id="other"></span>
+        <input placeholder="Own placeholder">
+      </div>
+    `;
+
+    const descriptors = extractor.extract(document.body).map((snapshot) => snapshot.descriptor);
+    expect(descriptors[0].label).toBe('Own placeholder');
+  });
+
+  it('ignores hidden nearby labels and keeps placeholder fallback', () => {
+    document.body.innerHTML = `
+      <div class="wrapper">
+        <label hidden>Hidden label</label>
+        <label aria-hidden="true">Aria hidden label</label>
+        <textarea placeholder="Visible placeholder"></textarea>
+      </div>
+    `;
+
+    const descriptors = extractor.extract(document.body).map((snapshot) => snapshot.descriptor);
+    expect(descriptors[0].label).toBe('Visible placeholder');
+  });
+});

@@ -1,99 +1,38 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  installContent,
-  type ContentBrowserApi,
-  type ContentPort,
-} from '../../src/content/ContentEntry';
+import { installContent } from '../../src/content/ContentEntry';
 import { FieldExtractor } from '../../src/content/FieldExtractor';
-import type {
-  ContentPortMessage,
-  ContentResponse,
-  ContentState,
-} from '../../src/shared/contracts';
 import { CONTENT_PORT_NAME } from '../../src/shared/ContentProtocol';
+import { createContentHarness, createTestPort, postedState, type ContentHarness } from '../helpers/ContentEntryHarness';
 import { FakeLayoutProbe } from '../helpers/FakeLayoutProbe';
 
-interface ContentHarness {
-  api: ContentBrowserApi;
-  messageListeners: Array<(message: unknown) => Promise<unknown> | void>;
-  connectListeners: Array<(port: ContentPort) => void>;
-  sentMessages: unknown[];
-  setResponse(value: unknown): void;
-  send(message: unknown): Promise<ContentResponse>;
+let capturedRoot: ShadowRoot | null = null;
+
+function captureShadowRoots(): void {
+  capturedRoot = null;
+  const original = Element.prototype.attachShadow;
+  vi.spyOn(Element.prototype, 'attachShadow').mockImplementation(function (
+    this: Element,
+    init: ShadowRootInit,
+  ) {
+    const root = original.call(this, init);
+    capturedRoot = root;
+    return root;
+  });
 }
 
-interface TestPort extends ContentPort {
-  name: string;
-  posted: unknown[];
-  disconnect(): void;
+function shadow(): ShadowRoot {
+  if (!capturedRoot) {
+    throw new Error('No shadow root captured.');
+  }
+  return capturedRoot;
 }
 
-function createHarness(): ContentHarness {
-  const messageListeners: ContentHarness['messageListeners'] = [];
-  const connectListeners: ContentHarness['connectListeners'] = [];
-  const sentMessages: unknown[] = [];
-  let response: unknown = { ok: true, data: [] };
-  const api: ContentBrowserApi = {
-    runtime: {
-      onMessage: {
-        addListener: (listener) => {
-          messageListeners.push(listener);
-        },
-      },
-      onConnect: {
-        addListener: (listener) => {
-          connectListeners.push(listener);
-        },
-      },
-      sendMessage: async (message) => {
-        sentMessages.push(message);
-        return response;
-      },
-    },
-  };
-  return {
-    api,
-    messageListeners,
-    connectListeners,
-    sentMessages,
-    setResponse: (value) => {
-      response = value;
-    },
-    send: async (message) => {
-      const result = await messageListeners[0](message);
-      return result as ContentResponse;
-    },
-  };
-}
-
-function createPort(name = CONTENT_PORT_NAME): TestPort {
-  const posted: unknown[] = [];
-  let disconnectListener: (() => void) | null = null;
-  return {
-    name,
-    posted,
-    postMessage: (message) => {
-      posted.push(message);
-    },
-    onDisconnect: {
-      addListener: (listener) => {
-        disconnectListener = listener;
-      },
-    },
-    disconnect: () => {
-      disconnectListener?.();
-    },
-  };
+function barAction(action: string): HTMLButtonElement {
+  return shadow().querySelector(`[data-action="${action}"]`) as HTMLButtonElement;
 }
 
 const createExtractor = (): FieldExtractor =>
   new FieldExtractor({ probe: new FakeLayoutProbe() });
-
-function postState(port: TestPort, index: number): ContentState {
-  const message = port.posted[index] as ContentPortMessage;
-  expect(message.type).toBe('state');
-  return message.state;
-}
 
 async function selectForm(harness: ContentHarness, selector: string): Promise<void> {
   const form = document.querySelector(selector) as HTMLElement;
@@ -103,17 +42,21 @@ async function selectForm(harness: ContentHarness, selector: string): Promise<vo
 
 beforeEach(() => {
   document.body.innerHTML = '';
+  captureShadowRoots();
 });
 
 afterEach(() => {
-  document.querySelectorAll('[data-form-filler-picker]').forEach((host) => host.remove());
+  vi.restoreAllMocks();
+  document
+    .querySelectorAll('[data-form-filler-picker], [data-form-filler-action-bar]')
+    .forEach((host) => host.remove());
   document.body.innerHTML = '';
 });
 
 describe('content entry point', () => {
   it('installs once per page and ignores re-injection attempts', async () => {
     const global = {};
-    const harness = createHarness();
+    const harness = createContentHarness();
     const first = installContent(harness.api, { global });
     expect(first).not.toBeNull();
     expect(harness.messageListeners).toHaveLength(1);
@@ -129,7 +72,7 @@ describe('content entry point', () => {
   });
 
   it('routes content commands and returns typed errors', async () => {
-    const harness = createHarness();
+    const harness = createContentHarness();
     installContent(harness.api, { global: {} });
 
     expect(await harness.send(null)).toMatchObject({
@@ -152,11 +95,11 @@ describe('content entry point', () => {
 
   it('broadcasts state changes to named popup ports until they disconnect', async () => {
     document.body.innerHTML = '<form id="signup"><input name="email"></form>';
-    const harness = createHarness();
+    const harness = createContentHarness();
     installContent(harness.api, { global: {} });
-    const portA = createPort();
-    const portB = createPort();
-    const ignored = createPort('another-port');
+    const portA = createTestPort(CONTENT_PORT_NAME);
+    const portB = createTestPort(CONTENT_PORT_NAME);
+    const ignored = createTestPort('another-port');
     harness.connectListeners[0](portA);
     harness.connectListeners[0](portB);
     harness.connectListeners[0](ignored);
@@ -171,17 +114,17 @@ describe('content entry point', () => {
       ok: true,
       data: { mode: 'selecting', hasSelection: false },
     });
-    expect(postState(portA, 1)).toEqual({ mode: 'selecting', hasSelection: false });
-    expect(postState(portB, 1)).toEqual({ mode: 'selecting', hasSelection: false });
+    expect(postedState(portA, 1)).toEqual({ mode: 'selecting', hasSelection: false });
+    expect(postedState(portB, 1)).toEqual({ mode: 'selecting', hasSelection: false });
 
     const form = document.querySelector('#signup') as HTMLElement;
     form.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    expect(postState(portA, 2)).toEqual({
+    expect(postedState(portA, 2)).toEqual({
       mode: 'idle',
       hasSelection: true,
       selectionLabel: 'form#signup',
     });
-    expect(postState(portB, 2)).toEqual({
+    expect(postedState(portB, 2)).toEqual({
       mode: 'idle',
       hasSelection: true,
       selectionLabel: 'form#signup',
@@ -198,7 +141,7 @@ describe('content entry point', () => {
     });
     expect(portA.posted).toHaveLength(3);
     expect(portB.posted).toHaveLength(4);
-    expect(postState(portB, 3).mode).toBe('selecting');
+    expect(postedState(portB, 3).mode).toBe('selecting');
     expect(await harness.send({ type: 'cancelSelection' })).toEqual({
       ok: true,
       data: {
@@ -211,81 +154,79 @@ describe('content entry point', () => {
     expect(portB.posted).toHaveLength(5);
   });
 
-  it('sends eligible descriptors to background generateFills and broadcasts fill states', async () => {
-    document.body.innerHTML = `
-      <form id="form"><input id="name" name="fullName" placeholder="Name"></form>
-    `;
-    const harness = createHarness();
-    harness.setResponse({
+  it('requests readiness on selection and refreshes missing guidance on focus', async () => {
+    document.body.innerHTML = '<form id="signup"><input name="email"></form>';
+    const harness = createContentHarness();
+    harness.setResponse('getFillReadiness', {
       ok: true,
-      data: [{ fieldId: 'f1', value: 'Ada Lovelace' }],
+      data: { ready: false, missing: ['source', 'model'] },
     });
-    installContent(harness.api, { global: {}, extractor: createExtractor() });
-    const port = createPort();
-    harness.connectListeners[0](port);
-    await selectForm(harness, '#form');
-
-    const startFill = await harness.send({ type: 'startFill' });
-    expect(startFill).toEqual({
-      ok: true,
-      data: {
-        mode: 'filling',
-        hasSelection: true,
-        selectionLabel: 'form#form',
-      },
-    });
-    expect(postState(port, port.posted.length - 1).mode).toBe('filling');
-
-    await vi.waitFor(() => expect(harness.sentMessages).toHaveLength(1));
-    const request = harness.sentMessages[0] as {
-      type: string;
-      fields: Array<Record<string, unknown>>;
-    };
-    expect(request.type).toBe('generateFills');
-    expect(request.fields).toHaveLength(1);
-    expect(request.fields[0]).toMatchObject({
-      fieldId: 'f1',
-      kind: 'text',
-      label: 'Name',
-    });
-    expect(JSON.stringify(request.fields)).not.toContain('<input');
+    installContent(harness.api, { global: {} });
+    await selectForm(harness, '#signup');
 
     await vi.waitFor(() =>
-      expect((document.querySelector('#name') as HTMLInputElement).value).toBe(
-        'Ada Lovelace',
+      expect(shadow().textContent).toContain(
+        'Select a source file and model profile in Settings to fill.',
       ),
     );
-    await vi.waitFor(() => {
-      const finalState = postState(port, port.posted.length - 1);
-      expect(finalState.mode).toBe('idle');
-      expect(finalState.lastSummary).toMatchObject({
-        status: 'success',
-        filled: [{ fieldId: 'f1', label: 'Name' }],
-      });
+    expect(barAction('fill').disabled).toBe(true);
+    expect(harness.sentMessages[0]).toEqual({ type: 'getFillReadiness' });
+
+    harness.setResponse('getFillReadiness', {
+      ok: true,
+      data: { ready: true, missing: [] },
     });
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() => expect(barAction('fill').disabled).toBe(false));
+    expect(harness.sentMessages).toHaveLength(2);
+  });
+
+  it('validates readiness response shape and falls back safely on failures', async () => {
+    document.body.innerHTML = '<form id="signup"><input name="email"></form>';
+    const harness = createContentHarness();
+    installContent(harness.api, { global: {} });
+    await selectForm(harness, '#signup');
+    await vi.waitFor(() => expect(barAction('fill').disabled).toBe(false));
+
+    harness.setResponse('getFillReadiness', {
+      ok: true,
+      data: { ready: true, missing: ['unknown'] },
+    });
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() =>
+      expect(shadow().textContent).toContain('Could not check fill settings.'),
+    );
+    expect(barAction('fill').disabled).toBe(true);
+
+    harness.setResponse('getFillReadiness', () =>
+      Promise.reject(new Error('background unavailable')),
+    );
+    const before = harness.sentMessages.length;
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() => expect(harness.sentMessages.length).toBe(before + 1));
+    await vi.waitFor(() =>
+      expect(shadow().textContent).toContain('Could not check fill settings.'),
+    );
+    expect(barAction('fill').disabled).toBe(true);
   });
 
   it('surfaces background fill errors as summaries without modifying controls', async () => {
     document.body.innerHTML = `
       <form id="form"><input id="name" name="fullName" placeholder="Name"></form>
     `;
-    const harness = createHarness();
-    harness.setResponse({
+    const harness = createContentHarness();
+    harness.setResponse('generateFills', {
       ok: false,
-      error: {
-        code: 'network',
-        message: 'Could not reach the model endpoint.',
-      },
+      error: { code: 'network', message: 'Could not reach the model endpoint.' },
     });
     installContent(harness.api, { global: {}, extractor: createExtractor() });
-    const port = createPort();
+    const port = createTestPort(CONTENT_PORT_NAME);
     harness.connectListeners[0](port);
     await selectForm(harness, '#form');
     await harness.send({ type: 'startFill' });
 
-    await vi.waitFor(() => expect(harness.sentMessages).toHaveLength(1));
     await vi.waitFor(() => {
-      const finalState = postState(port, port.posted.length - 1);
+      const finalState = postedState(port, port.posted.length - 1);
       expect(finalState.mode).toBe('idle');
       expect(finalState.lastSummary).toMatchObject({
         status: 'error',

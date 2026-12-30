@@ -111,6 +111,13 @@ export interface BootstrapData {
   activeModelId: string | null;
 }
 
+export type FillPrerequisite = 'source' | 'model';
+
+export interface FillReadiness {
+  ready: boolean;
+  missing: FillPrerequisite[];
+}
+
 export interface BackgroundResponseData {
   getBootstrap: BootstrapData;
   saveProfile: BootstrapData;
@@ -118,6 +125,7 @@ export interface BackgroundResponseData {
   deleteProfile: BootstrapData;
   saveSourceFile: BootstrapData;
   deleteSourceFile: BootstrapData;
+  getFillReadiness: FillReadiness;
   generateFills: ModelFillSuggestion[];
 }
 
@@ -128,6 +136,7 @@ export type BackgroundRequest =
   | { type: 'deleteProfile'; profileId: string }
   | { type: 'saveSourceFile'; name: string; content: string }
   | { type: 'deleteSourceFile'; sourceId: string }
+  | { type: 'getFillReadiness' }
   | { type: 'generateFills'; fields: FieldDescriptor[] };
 
 export type BackgroundResponse<T> =

@@ -38,6 +38,8 @@ export function parseBackgroundRequest(raw: unknown): BackgroundRequest {
         type: 'deleteSourceFile',
         sourceId: requireNonEmptyString(raw.sourceId, 'sourceId'),
       };
+    case 'getFillReadiness':
+      return { type: 'getFillReadiness' };
     case 'generateFills':
       return { type: 'generateFills', fields: parseFieldList(raw.fields) };
     default:
